@@ -39,3 +39,13 @@ Thumbs.db
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# additional local secrets and generated data
+.env.*
+!.env.example
+.local-postgres/
+.freebuff/
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+
