@@ -1,0 +1,571 @@
+// Riverside RP — schema portale gestionale
+// Provider di default: SQLite per lo sviluppo locale.
+// Per la produzione PostgreSQL: `npm run db:use-postgres` e aggiorna DATABASE_URL.
+// Lo schema usa solo tipi portabili (String/Int/Boolean/DateTime/Float) e JSON
+// serializzato in String, così funziona su entrambi i provider senza modifiche.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  discordId          String   @unique
+  username           String
+  globalName         String?
+  avatar             String?
+  email              String?
+  steamHex           String?  @unique
+  steamId            String?
+  phone              String?
+  isSuspended        Boolean  @default(false)
+  suspensionReason   String?
+  verificationStatus String   @default("UNVERIFIED") // UNVERIFIED | PENDING | VERIFIED | FAILED | UNAUTHORIZED
+  verificationMessage String?
+  verifiedAt         DateTime?
+  lastVerificationAt DateTime?
+  discordRoles       String   @default("[]") // JSON string[] ruoli Discord verificati
+  firstLoginAt       DateTime @default(now())
+  lastLoginAt        DateTime @default(now())
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  profile               UserProfile?
+  characters            Character[]
+  backgrounds           Background[]           @relation("UserBackgrounds")
+  reviewedBackgrounds   Background[]           @relation("BackgroundReviewer")
+  whitelistApplications WhitelistApplication[] @relation("UserWhitelist")
+  reviewedWhitelists    WhitelistApplication[] @relation("WhitelistReviewer")
+  tenderApplications    TenderApplication[]    @relation("UserTenderApplication")
+  reviewedApplications  TenderApplication[]    @relation("TenderReviewer")
+  appointments          Appointment[]          @relation("UserAppointments")
+  assignedAppointments  Appointment[]          @relation("AppointmentAssignee")
+  notes                 AdminNote[]            @relation("NoteSubject")
+  authoredNotes         AdminNote[]            @relation("NoteAuthor")
+  auditLogs             AuditLog[]
+  roles                 UserRole[]
+  regulationAcceptances RegulationAcceptance[]
+  notifications         Notification[]
+  sessions              Session[]
+  uploads               Upload[]
+  notificationsLog      NotificationLog[]
+
+  @@index([verificationStatus])
+  @@index([createdAt])
+}
+
+model DiscordAccount {
+  id          String   @id @default(cuid())
+  userId      String
+  discordId   String   @unique
+  username    String
+  globalName  String?
+  avatar      String?
+  email       String?
+  scope       String?
+  verifiedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model UserProfile {
+  userId            String   @id
+  firstName         String?
+  lastName          String?
+  birthDate         String?
+  birthPlace        String?
+  residence         String?
+  nationality       String?
+  gender            String?
+  phone             String?
+  bio               String?
+  rpExperienceHours Int      @default(0)
+  previousServers   String?
+  generalExperience String?
+  playedRoles       String?
+  rulesKnowledge    String?
+  motivation        String?
+  weeklyAvailability String?
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Character {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  age         Int?
+  height      String?
+  appearance  String?
+  personality String?
+  strengths   String?
+  weaknesses  String?
+  fears       String?
+  passions    String?
+  goals       String?
+  photoUrl    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  backgrounds Background[]
+
+  @@index([userId])
+}
+
+model Background {
+  id           String    @id @default(cuid())
+  userId       String
+  characterId  String?
+  status       String    @default("DRAFT") // DRAFT | SUBMITTED | IN_REVIEW | APPROVED | REJECTED | CHANGES_REQUESTED
+  data         String    @default("{}")
+  version      Int       @default(1)
+  submittedAt  DateTime?
+  reviewedAt   DateTime?
+  reviewedById String?
+  reviewNotes  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user       User                 @relation("UserBackgrounds", fields: [userId], references: [id], onDelete: Cascade)
+  character  Character?           @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  reviewedBy User?                @relation("BackgroundReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  revisions  BackgroundRevision[]
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+}
+
+model BackgroundRevision {
+  id           String   @id @default(cuid())
+  backgroundId String
+  snapshot     String
+  note         String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  background Background @relation(fields: [backgroundId], references: [id], onDelete: Cascade)
+
+  @@index([backgroundId, createdAt])
+}
+
+model WhitelistQuestion {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  question      String
+  helpText      String?
+  correctAnswer String
+  order         Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  answers WhitelistAnswer[]
+}
+
+model WhitelistApplication {
+  id               String    @id @default(cuid())
+  applicationNumber String   @unique
+  userId           String
+  status           String    @default("DRAFT") // DRAFT | SUBMITTED | IN_REVIEW | INTERVIEW | APPROVED | REJECTED | CHANGES_REQUESTED
+  icName           String?
+  icSurname        String?
+  oocName          String?
+  realAge          Int?
+  characterAge     Int?
+  steamHex         String?
+  steamId          String?
+  fivemHours       Int?
+  rpExperience     String?
+  previousServers  String?
+  playedRoles      String?
+  motivation       String?
+  weeklyAvailability String?
+  notes            String?
+  discordId        String
+  discordUsername  String
+  score            Int       @default(0)
+  maxScore         Int       @default(0)
+  reviewNotes      String?
+  assignedReviewerId String?
+  submittedAt      DateTime?
+  reviewedAt       DateTime?
+  decidedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user       User             @relation("UserWhitelist", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer   User?            @relation("WhitelistReviewer", fields: [assignedReviewerId], references: [id], onDelete: SetNull)
+  answers    WhitelistAnswer[]
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+}
+
+model WhitelistAnswer {
+  id            String   @id @default(cuid())
+  applicationId String
+  questionId    String?
+  questionText  String
+  answer        String
+  order         Int      @default(0)
+  isCorrect     Boolean?
+
+  application WhitelistApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  question    WhitelistQuestion?   @relation(fields: [questionId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId])
+}
+
+model Tender {
+  id              String    @id @default(cuid())
+  slug            String    @unique
+  name            String
+  category        String
+  shortDescription String
+  description     String
+  requirements    String
+  logoUrl         String?
+  slots           Int       @default(1)
+  status          String    @default("OPEN") // OPEN | CLOSED | DRAFT | ARCHIVED
+  opensAt         DateTime?
+  closesAt        DateTime?
+  isActive        Boolean   @default(true)
+  sortOrder       Int       @default(0)
+  discordRoleId   String?
+  autoAssignRole  Boolean   @default(false)
+  extraInfo       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  questions    TenderQuestion[]
+  applications TenderApplication[]
+
+  @@index([status, isActive])
+}
+
+model TenderQuestion {
+  id          String   @id @default(cuid())
+  tenderId    String
+  key         String
+  label       String
+  fieldType   String   @default("TEXTAREA") // TEXT | TEXTAREA | NUMBER | URL | SELECT | CHECKBOX
+  options     String   @default("[]")
+  placeholder String?
+  helpText    String?
+  required    Boolean  @default(true)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tender  Tender           @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+  answers TenderAnswer[]
+
+  @@unique([tenderId, key])
+  @@index([tenderId, order])
+}
+
+model TenderApplication {
+  id               String    @id @default(cuid())
+  applicationNumber String   @unique
+  tenderId         String
+  userId           String
+  status           String    @default("DRAFT") // DRAFT | SUBMITTED | IN_REVIEW | INTERVIEW | APPROVED | REJECTED | ARCHIVED
+  icName           String?
+  icSurname        String?
+  oocName          String?
+  discordId        String
+  discordUsername  String
+  steamHex         String?
+  steamId          String?
+  age              Int?
+  rpHours          Int?
+  previousExperience String?
+  availability     String?
+  motivation       String?
+  skills           String?
+  attachments      String    @default("[]")
+  reviewNotes      String?
+  assignedReviewerId String?
+  score            Int       @default(0)
+  submittedAt      DateTime?
+  decidedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tender     Tender           @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+  user       User             @relation("UserTenderApplication", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer   User?            @relation("TenderReviewer", fields: [assignedReviewerId], references: [id], onDelete: SetNull)
+  answers    TenderAnswer[]
+
+  @@unique([tenderId, userId])
+  @@index([status, createdAt])
+}
+
+model TenderAnswer {
+  id            String   @id @default(cuid())
+  applicationId String
+  questionId    String?
+  questionLabel String
+  fieldType     String   @default("TEXTAREA")
+  answer        String
+  order         Int      @default(0)
+
+  application TenderApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  question    TenderQuestion?   @relation(fields: [questionId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId])
+}
+
+model Appointment {
+  id             String    @id @default(cuid())
+  reference      String    @unique
+  userId         String
+  service        String    // EMS | LSPD
+  category       String
+  characterName  String
+  phone          String
+  discordId      String
+  reason         String
+  description    String?
+  date           String    // YYYY-MM-DD
+  startTime      String    // HH:mm
+  endTime        String    // HH:mm
+  status         String    @default("PENDING") // PENDING | CONFIRMED | REJECTED | CANCELLED | COMPLETED
+  assignedToId   String?
+  internalNotes  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user       User  @relation("UserAppointments", fields: [userId], references: [id], onDelete: Cascade)
+  assignedTo User? @relation("AppointmentAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@unique([service, date, startTime])
+  @@index([service, date])
+  @@index([status, date])
+}
+
+model AppointmentAvailability {
+  id          String   @id @default(cuid())
+  service     String
+  weekday     Int      // 0 = domenica ... 6 = sabato
+  startMinute Int
+  endMinute   Int
+  slotMinutes Int      @default(30)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([service, weekday])
+}
+
+model AppointmentBlock {
+  id          String   @id @default(cuid())
+  service     String
+  date        String
+  startMinute Int
+  endMinute   Int
+  reason      String?
+  createdAt   DateTime @default(now())
+
+  @@index([service, date])
+}
+
+model Regulation {
+  id          String    @id @default(cuid())
+  version     String    @unique
+  title       String
+  isPublished Boolean   @default(false)
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  sections     RegulationSection[]
+  acceptances  RegulationAcceptance[]
+}
+
+model RegulationSection {
+  id           String   @id @default(cuid())
+  regulationId String
+  title        String
+  content      String
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  regulation Regulation @relation(fields: [regulationId], references: [id], onDelete: Cascade)
+
+  @@index([regulationId, order])
+}
+
+model RegulationAcceptance {
+  id           String   @id @default(cuid())
+  userId       String
+  regulationId String
+  version      String
+  acceptedAt   DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  regulation Regulation @relation(fields: [regulationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, regulationId])
+}
+
+model Role {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  name          String
+  description   String?
+  isSystem      Boolean  @default(false)
+  discordRoleId String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id     String @id @default(cuid())
+  key    String @unique
+  label  String
+  group  String
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  id         String   @id @default(cuid())
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now())
+  assignedBy String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+model AdminNote {
+  id              String   @id @default(cuid())
+  subjectUserId   String?
+  applicationType String?  // BACKGROUND | WHITELIST | TENDER | APPOINTMENT | USER
+  applicationId   String?
+  authorId        String
+  content         String
+  isInternal      Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  subject User? @relation("NoteSubject", fields: [subjectUserId], references: [id], onDelete: Cascade)
+  author  User @relation("NoteAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([subjectUserId, createdAt])
+  @@index([applicationType, applicationId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  meta       String   @default("{}")
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model NotificationLog {
+  id        String   @id @default(cuid())
+  channel   String
+  event     String
+  status    String   @default("SENT")
+  reference String?
+  error     String?
+  userId    String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
+
+model NewsPost {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  title       String
+  excerpt     String
+  content     String
+  coverUrl    String?
+  isPublished Boolean   @default(false)
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isPublished, publishedAt])
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  ip         String?
+  userAgent  String?
+  lastUsedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Upload {
+  id         String   @id @default(cuid())
+  userId     String
+  filename   String
+  mime       String
+  size       Int
+  storageKey String   @unique
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

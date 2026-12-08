@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+*.log
+.local-postgres/
+backups/
+*.tsbuildinfo
+next-env.d.ts

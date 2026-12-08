@@ -1,0 +1,48 @@
+{
+  "name": "riverside-rp-discord",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Riverside RP – gestione Discord centralizzata (bot + pannello web)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "bot": "tsx bot/index.ts",
+    "bot:dev": "tsx watch bot/index.ts",
+    "db:push": "prisma db push",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:backup": "tsx scripts/backup.ts",
+    "dev:db": "tsx scripts/dev-db.ts",
+    "welcome:bg": "tsx scripts/make-welcome-bg.ts",
+    "bootstrap": "tsx scripts/bootstrap.ts",
+    "discord:check": "tsx scripts/discord-check.ts",
+    "discord:logs": "tsx scripts/setup-log-channels.ts",
+    "discord:intents": "tsx scripts/intents-check.ts",
+    "typecheck": "tsc --noEmit",
+    "test:hub": "tsx --test scripts/test-hub.ts",
+    "postinstall": "prisma generate"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@prisma/client": "^6.2.1",
+    "discord.js": "^14.16.3",
+    "dotenv": "^18.0.10",
+    "geist": "^1.9.2",
+    "lucide-react": "^1.89.0",
+    "next": "^15.1.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/react": "^19.0.5",
+    "@types/react-dom": "^19.0.3",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "prisma": "^6.2.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

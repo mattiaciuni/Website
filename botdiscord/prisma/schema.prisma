@@ -1,0 +1,1154 @@
+// Riverside RP – schema centrale condiviso tra pannello web e bot Discord.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────── PANNELLO / STAFF ───────────────────────────
+
+enum PanelRole {
+  FOUNDER
+  MANAGEMENT
+  TICKET_MANAGER
+  STAFF_MANAGER
+  FACTION_MANAGER
+  ACTIVITY_MANAGER
+  STREAMER_MANAGER
+  SUPPORT_MANAGER
+  EMS
+  LSPD
+}
+
+model PanelUser {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  displayName  String
+  role         PanelRole @default(SUPPORT_MANAGER)
+  discordId    String?
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  sessions     PanelSession[]
+  member       Member?
+
+  @@index([role])
+}
+
+model PanelSession {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      PanelUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────── BOT / SERVER ───────────────────────────
+
+model DiscordGuild {
+  id             String    @id @default(cuid())
+  discordId      String    @unique
+  name           String    @default("Riverside RP")
+  logChannelId   String?
+  modLogChannelId String?
+  logCategoryId  String?
+  memberCount    Int       @default(0)
+  botOnline      Boolean   @default(false)
+  latencyMs      Int       @default(0)
+  botVersion     String?
+  startedAt      DateTime?
+  lastHeartbeat  DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@map("discord_guilds")
+}
+
+model ModuleConfig {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  enabled   Boolean  @default(true)
+  settings  Json?
+  updatedAt DateTime @updatedAt
+
+  @@map("module_configs")
+}
+
+// ─────────────────────────── TICKET ───────────────────────────
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_USER
+  WAITING_STAFF
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model TicketCategory {
+  id                 String         @id @default(cuid())
+  key                String         @unique
+  label              String
+  description        String         @default("")
+  moduleKey          String         @default("tickets")
+  emoji              String?
+  color              Int            @default(5078256)
+  parentChannelId    String?
+  supportRoleIds     String[]
+  staffRoleIds       String[]
+  suggestedRoleNames String[]
+  formFields         Json?
+  reasons            Json?
+  priority           TicketPriority @default(NORMAL)
+  transcription      Boolean        @default(true)
+  maxOpenPerUser     Int            @default(2)
+  position           Int            @default(0)
+  enabled            Boolean        @default(true)
+  /// Consente l'apertura anche a chi non ha i ruoli della categoria (es. supporto globale).
+  openToEveryone     Boolean        @default(false)
+  panelChannelId     String?
+  panelMessageId     String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  tickets            Ticket[]
+  permissions        TicketPermission[]
+
+  @@map("ticket_categories")
+}
+
+model Ticket {
+  id            String         @id @default(cuid())
+  number        Int            @unique
+  categoryId    String
+  category      TicketCategory @relation(fields: [categoryId], references: [id])
+  ownerId       String
+  ownerTag      String
+  channelId     String?        @unique
+  status        TicketStatus   @default(OPEN)
+  priority      TicketPriority @default(NORMAL)
+  reason        String?
+  assignedToId  String?
+  assignedToTag String?
+  formData      Json?
+  transcriptHtml String?
+  lastActivityAt DateTime      @default(now())
+  closedAt      DateTime?
+  closedById    String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  events        TicketEvent[]
+  hubFeedback   HubTicketFeedback?
+
+  @@index([status])
+  @@index([ownerId])
+  @@index([categoryId])
+  @@map("tickets")
+}
+
+model TicketEvent {
+  id       String   @id @default(cuid())
+  ticketId String
+  ticket   Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  type     String
+  actorId  String?
+  actorTag String?
+  detail   String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([ticketId])
+  @@map("ticket_events")
+}
+
+// ─────────────────────────── MODULO ASSISTENZA DISCORD ───────────────────────────
+
+enum AssistanceStatus {
+  PENDING
+  IN_PROGRESS
+  WAITING_INFO
+  CLOSED
+}
+
+/// Configurazione del modulo assistenza aperto dal pulsante Discord.
+model AssistanceConfig {
+  id                   String   @id @default("main")
+  enabled              Boolean  @default(true)
+  channelId            String?
+  panelMessageId       String?
+  destinationChannelId String?
+  staffRoleId          String?
+  staffRoleIds         String[]
+  assistanceChannelIds String[]
+  calledChannelId      String?
+  adminChannelId       String?
+  ownerChannelId       String?
+  adminRoleIds         String[]
+  ownerRoleIds         String[]
+  baseRoleIds          String[]
+  title                String   @default("MODULO ASSISTENZA")
+  description          String   @default("Compila il modulo per richiedere assistenza allo staff di Riverside RP. La richiesta viene inviata allo staff e riceverai una conferma in privato.")
+  buttonLabel          String   @default("RICHIEDI ASSISTENZA")
+  confirmationMessage  String   @default("La tua richiesta di assistenza è stata inviata allo staff. Riceverai aggiornamenti in privato.")
+  questions            Json?
+  updatedAt            DateTime @updatedAt
+
+  @@map("assistance_config")
+}
+
+/// Accesso al canale CHIAMATI DALLO STAFF, concesso singolarmente dal pannello.
+model AssistanceAccess {
+  id           String    @id @default(cuid())
+  discordId    String
+  discordTag   String?
+  channelId    String
+  reason       String    @default("DISCORD")
+  note         String?
+  grantedById  String?
+  grantedByTag String?
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+  revokedByTag String?
+
+  @@index([discordId, active])
+  @@index([channelId, active])
+  @@map("assistance_access")
+}
+
+/// Richiesta di assistenza compilata tramite modal Discord.
+model AssistanceRequest {
+  id            String           @id @default(cuid())
+  number        Int              @unique
+  discordId     String
+  discordTag    String
+  discordName   String?
+  icName        String           @default("")
+  steamName     String           @default("")
+  reason        String           @default("")
+  hasClip       Boolean          @default(false)
+  answers       Json?
+  status        AssistanceStatus @default(PENDING)
+  staffId       String?
+  staffTag      String?
+  messageId     String?
+  channelId     String?
+  delivered     Boolean          @default(false)
+  deliveryError String?
+  ticketId      String?          @unique
+  closedAt      DateTime?
+  closedById    String?
+  closedByTag   String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  events        AssistanceEvent[]
+
+  @@index([status])
+  @@index([discordId])
+  @@index([createdAt])
+  @@map("assistance_requests")
+}
+
+model AssistanceEvent {
+  id        String            @id @default(cuid())
+  requestId String
+  request   AssistanceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type      String
+  actorId   String?
+  actorTag  String?
+  detail    String            @default("")
+  createdAt DateTime          @default(now())
+
+  @@index([requestId])
+  @@map("assistance_events")
+}
+
+// ─────────────────────────── BENVENUTO ───────────────────────────
+
+model WelcomeConfig {
+  id             String   @id @default("main")
+  enabled        Boolean  @default(true)
+  channelId      String?
+  leaveChannelId String?
+  title          String   @default("Benvenuto in Riverside RP")
+  message        String   @default("Sei appena entrato nella community di Riverside RP. Segui i passaggi qui sotto per iniziare a giocare.")
+  footer         String   @default("Riverside RP")
+  color          Int      @default(5078256)
+  showAvatar     Boolean  @default(true)
+  showMemberCount Boolean @default(true)
+  initialRoleIds String[]
+  verifiedRoleId String?
+  rulesChannelId String?
+  portalUrl      String?
+  portalLabel    String   @default("Accedi al portale")
+  verifyButtonLabel String @default("Verificati")
+  verifyEnabled  Boolean  @default(true)
+  leaveMessage   String   @default("Ha lasciato il server.")
+  whitelistInfo  String   @default("Per la whitelist apri un ticket CONVALIDA dal canale assistenza.")
+  updatedAt      DateTime @updatedAt
+
+  @@map("welcome_config")
+}
+
+// ─────────────────────────── NICKNAME / RUOLI ───────────────────────────
+
+model NicknameRule {
+  id               String   @id @default(cuid())
+  label            String
+  roleId           String   @unique
+  prefix           String
+  format           String   @default("{prefix} {name}")
+  priority         Int      @default(0)
+  nameSource       String   @default("NICKNAME")
+  exceptionsRoleIds String[]
+  restoreOnRemoval Boolean  @default(true)
+  maxLength        Int      @default(32)
+  enabled          Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  changes          NicknameChange[]
+
+  @@index([priority])
+  @@map("nickname_rules")
+}
+
+model NicknameChange {
+  id        String   @id @default(cuid())
+  discordId String
+  before    String?
+  after     String?
+  ruleId    String?
+  rule      NicknameRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  actorId   String?
+  success   Boolean  @default(true)
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@index([discordId])
+  @@map("nickname_changes")
+}
+
+model ManagedNickname {
+  discordId        String  @id
+  originalNickname String?
+  appliedNickname  String
+  restoreOnRemoval Boolean @default(true)
+
+  @@map("managed_nicknames")
+}
+
+// ─────────────────────────── STREAMER ───────────────────────────
+
+model Streamer {
+  id          String   @id @default(cuid())
+  discordId   String
+  displayName String
+  twitchLogin String?
+  youtubeUrl  String?
+  tiktokUrl   String?
+  verified    Boolean  @default(false)
+  verifiedAt  DateTime?
+  verifiedBy  String?
+  enabled     Boolean  @default(true)
+  roleId      String?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  sessions    StreamSession[]
+
+  @@unique([discordId])
+  @@index([twitchLogin])
+  @@map("streamers")
+}
+
+model StreamSession {
+  id           String   @id @default(cuid())
+  streamerId   String
+  streamer     Streamer @relation(fields: [streamerId], references: [id], onDelete: Cascade)
+  externalId   String   @unique
+  title        String
+  gameName     String?
+  thumbnailUrl String?
+  channelId    String?
+  messageId    String?
+  startedAt    DateTime @default(now())
+  endedAt      DateTime?
+
+  @@index([streamerId])
+  @@map("stream_sessions")
+}
+
+model StreamConfig {
+  id            String   @id @default("main")
+  enabled       Boolean  @default(true)
+  channelId     String?
+  pollInterval  Int      @default(120)
+  titleTemplate String   @default("{streamer} è in diretta")
+  message       String   @default("{streamer} ha iniziato una diretta su Twitch.")
+  showThumbnail Boolean  @default(true)
+  mentionRoleId String?
+  updatedAt     DateTime @updatedAt
+
+  @@map("stream_config")
+}
+
+// ─────────────────────────── ACCESSO ASSISTENZA ───────────────────────────
+
+enum AccessStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+model AccessFormConfig {
+  id              String   @id @default("main")
+  enabled         Boolean  @default(true)
+  channelId       String?
+  messageId       String?
+  title           String   @default("BENVENUTO NEL SUPPORTO RIVERSIDE RP")
+  body            String   @default("Per poter accedere ai nostri canali di assistenza è necessario completare il modulo sottostante.\n\nCompila tutti i campi richiesti. Una volta completata la procedura, il sistema verificherà le informazioni e abiliterà automaticamente l'accesso.")
+  buttonLabel     String   @default("RICHIEDI ACCESSO ALL'ASSISTENZA")
+  grantedRoleId   String?
+  requiredRoleIds String[]
+  visibleChannelIds String[]
+  questions       Json?
+  duplicateWindowHours Int @default(24)
+  updatedAt       DateTime @updatedAt
+
+  @@map("access_form_config")
+}
+
+model AccessRequest {
+  id              String       @id @default(cuid())
+  discordId       String
+  discordTag      String
+  icName          String
+  discordName     String
+  steamHex        String
+  steamId         String
+  whitelistStatus String
+  assistanceType  String
+  description     String
+  extra           Json?
+    status      AccessStatus @default(PENDING)
+  grantedRoleId   String?
+  error           String?
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  revokedAt       DateTime?
+  revokeReason    String?
+  createdAt       DateTime     @default(now())
+
+  @@index([discordId])
+  @@index([status])
+  @@map("access_requests")
+}
+
+model AccessRevocationRule {
+  id        String   @id @default(cuid())
+  name      String
+  type      String   @default("ROLE_MISSING")
+  roleId    String?
+  enabled   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("access_revocation_rules")
+}
+
+model FormDraft {
+  id        String   @id @default(cuid())
+  discordId String
+  formKey   String
+  data      Json
+  step      Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([discordId, formKey])
+  @@map("form_drafts")
+}
+
+// ─────────────────────────── LOG / MODERAZIONE / CODA ───────────────────────────
+
+enum LogType {
+  TICKET
+  STAFF
+  USER
+  SYSTEM
+  MODERATION
+}
+
+model LogEntry {
+  id          String   @id @default(cuid())
+  eventId     String   @unique
+  type        LogType
+  module      String
+  action      String
+  actorId     String?
+  actorTag    String?
+  targetId    String?
+  targetTag   String?
+  description String
+  meta        Json?
+  source      String   @default("SITE")
+  outcome     String   @default("OK")
+  before      Json?
+  after       Json?
+  createdAt   DateTime @default(now())
+
+  @@index([type])
+  @@index([module])
+  @@index([createdAt])
+  @@index([targetId])
+  @@map("log_entries")
+}
+
+enum ModerationAction {
+  BAN
+  UNBAN
+  KICK
+  TIMEOUT
+  WARN
+  WARN_REMOVE
+  NOTE
+}
+
+model ModerationCase {
+  id          String           @id @default(cuid())
+  caseNumber  Int
+  action      ModerationAction
+  discordId   String
+  discordTag  String
+  moderatorId String
+  moderatorTag String
+  reason      String
+  durationSeconds Int?
+  active      Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+
+  @@index([discordId])
+  @@map("moderation_cases")
+}
+
+model Counter {
+  key   String @id
+  value Int    @default(0)
+}
+
+// ─────────────────────────── CONFIGURAZIONE DISCORD ───────────────────────────
+
+/// Contatore membri: rinomina il canale con il numero reale di membri del server.
+model MemberCounterConfig {
+  id              String    @id @default("main")
+  enabled         Boolean   @default(true)
+  channelId       String?
+  format          String    @default("ᴍᴇᴍʙʀɪ - {count}")
+  intervalSeconds Int       @default(600)
+  lastValue       Int?
+  lastName        String?
+  lastUpdatedAt   DateTime?
+  lastError       String?
+  updatedAt       DateTime  @updatedAt
+
+  @@map("member_counter_config")
+}
+
+/// Card grafica di benvenuto generata dinamicamente.
+model WelcomeCardConfig {
+  id              String   @id @default("main")
+  enabled         Boolean  @default(true)
+  backgroundUrl   String?  @default("/welcome/background.png")
+  logoUrl         String?
+  accentColor     String   @default("#4d7cf0")
+  textColor       String   @default("#e8eaed")
+  overlayOpacity  Int      @default(55)
+  width           Int      @default(1000)
+  height          Int      @default(400)
+  textX           Int      @default(280)
+  avatarX         Int      @default(64)
+  avatarY         Int      @default(112)
+  avatarSize      Int      @default(176)
+  titleY          Int      @default(112)
+  nameY            Int      @default(168)
+  subtitleY        Int      @default(232)
+  footerY          Int      @default(286)
+  titleFontSize   Int      @default(24)
+  nameFontSize    Int      @default(46)
+  subtitleFontSize Int     @default(22)
+  footerFontSize  Int      @default(18)
+  title           String   @default("RIVERSIDE RP")
+  subtitle        String   @default("BENVENUTO IN RIVERSIDE RP")
+  footer          String   @default("Ciao {user}, benvenuto nella nostra community! Consulta il regolamento, completa l'accesso, scopri il portale e richiedi la whitelist.")
+  showMemberCount Boolean  @default(true)
+  memberCountLabel String  @default("MEMBRO N° {count}")
+  updatedAt       DateTime @updatedAt
+
+  @@map("welcome_card_config")
+}
+
+/// Gerarchia ufficiale: incarico, persona, ruolo Discord, livello e priorità.
+model HierarchyEntry {
+  id            String   @id @default(cuid())
+  name          String
+  section       String
+  assigneeName  String?
+  discordRoleId String?
+  level         Int      @default(0)
+  priority      Int      @default(0)
+  parentName    String?
+  notes         String?
+  position      Int      @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@index([section, position])
+  @@map("hierarchy_entries")
+}
+
+/// Permessi indipendenti per categoria ticket.
+model TicketPermission {
+  id                String         @id @default(cuid())
+  categoryId        String
+  category          TicketCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  discordRoleId     String
+  label             String?
+  canView           Boolean        @default(true)
+  canOpen           Boolean        @default(true)
+  canViewOthers     Boolean        @default(true)
+  canReply          Boolean        @default(true)
+  canClaim          Boolean        @default(false)
+  canClose          Boolean        @default(false)
+  canReopen         Boolean        @default(false)
+  canTranscribe     Boolean        @default(false)
+  canAddParticipants Boolean       @default(false)
+  canChangePriority Boolean        @default(false)
+  canArchive        Boolean        @default(false)
+  updatedAt         DateTime       @updatedAt
+
+  @@unique([categoryId, discordRoleId])
+  @@map("ticket_permissions")
+}
+
+/// Bando/candidatura configurabile (attività, EMS, LSPD, staff...).
+model BandoConfig {
+  id                   String   @id @default(cuid())
+  key                  String   @unique
+  label                String
+  emoji                String?
+  title                String   @default("")
+  description          String   @default("")
+  questions            Json
+  destinationChannelId String?
+  roleIds              String[]
+  grantRoleIds         String[]           @default([])
+  enabled              Boolean  @default(true)
+  position             Int      @default(0)
+  panelChannelId       String?
+  panelMessageId       String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("bando_configs")
+}
+
+/// Recensioni interne dello staff, visibili a Cecilia e agli Owner.
+model StaffReview {
+  id                String   @id @default(cuid())
+  staffDiscordId    String
+  staffTag          String
+  reviewerId        String
+  reviewerTag       String
+  rating            Int
+  strengths         String?
+  improvements      String?
+  createdAt         DateTime @default(now())
+
+  @@index([staffDiscordId])
+  @@map("staff_reviews")
+}
+
+/// Canale Discord dedicato per ogni tipo di log, creato dal bot nella categoria configurata.
+model LogChannelConfig {
+  id        String   @id @default(cuid())
+  type      LogType  @unique
+  channelId String
+  updatedAt DateTime @updatedAt
+
+  @@map("log_channel_configs")
+}
+
+/// Snapshot dei ruoli reali del server, sincronizzato dal bot.
+model DiscordRoleSnapshot {
+  id          String   @id @default(cuid())
+  roleId      String   @unique
+  name        String
+  color       Int      @default(0)
+  position    Int      @default(0)
+  memberCount Int      @default(0)
+  managed     Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+
+  @@map("discord_role_snapshots")
+}
+
+/// Snapshot dei canali reali del server, sincronizzato dal bot.
+model DiscordChannelSnapshot {
+  id         String   @id @default(cuid())
+  channelId  String   @unique
+  name       String
+  type       String
+  parentId   String?
+  parentName String?
+  position   Int      @default(0)
+  purpose    String?
+  updatedAt  DateTime @updatedAt
+
+  @@map("discord_channel_snapshots")
+}
+
+model BotCommand {
+  id          String    @id @default(cuid())
+  type        String
+  payload     Json?
+  status      String    @default("PENDING")
+  attempts    Int       @default(0)
+  result      String?
+  error       String?
+  createdBy   String?
+  createdAt   DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([status])
+  @@map("bot_commands")
+}
+
+// ─────────────────────────── GESTIONALE UNIFICATO ───────────────────────────
+
+enum WhitelistStatus {
+  NONE
+  PENDING
+  IN_REVIEW
+  INTERVIEW
+  APPROVED
+  REJECTED
+  POSTPONED
+}
+
+enum VerificationStatus {
+  NONE
+  VERIFIED
+}
+
+enum AssignmentSource {
+  SITE
+  DISCORD
+  BOT
+}
+
+enum PermissionEffect {
+  ALLOW
+  DENY
+}
+
+/// Anagrafica unica: un solo profilo per persona, collegato a Discord e al pannello.
+model Member {
+  id                 String             @id @default(cuid())
+  discordId          String?            @unique
+  discordUsername    String?
+  discordAvatar      String?
+  steamHex           String?
+  steamId            String?
+  icFirstName        String?
+  icLastName         String?
+  birthDate          DateTime?
+  declaredAge        Int?
+  citizenStatus      String             @default("ACTIVE")
+  whitelistStatus    WhitelistStatus    @default(NONE)
+  verificationStatus VerificationStatus @default(NONE)
+  verifiedAt         DateTime?
+  unverifiedAt       DateTime?
+  leftAt             DateTime?
+  lastRoleIds        String[]
+  discordRoleIds     String[]
+  notes              String?
+  panelUserId        String?            @unique
+  panelUser          PanelUser?         @relation(fields: [panelUserId], references: [id], onDelete: SetNull)
+  assignments        ManagementAssignment[]
+  overrides          PermissionOverride[]
+  whitelists         WhitelistApplication[]
+  applications       Application[]
+  appointments       Appointment[]
+  factions           Faction[]
+  attentionRecords   CitizenAttention[]
+  createdAt          DateTime           @default(now())
+  lastSeenAt         DateTime?
+  updatedAt          DateTime           @updatedAt
+
+  @@index([discordUsername])
+  @@index([whitelistStatus])
+  @@map("members")
+}
+
+/// Ruolo gestionale Riverside: collega ruolo Discord, gerarchia e permessi.
+model ManagementRole {
+  id               String   @id @default(cuid())
+  key              String   @unique
+  name             String
+  category         String   @default("Staff")
+  color            Int      @default(5078256)
+  discordRoleId    String?  @unique
+  hierarchyLevel   Int      @default(0)
+  parentRoleId     String?
+  parent           ManagementRole?  @relation("RoleTree", fields: [parentRoleId], references: [id], onDelete: SetNull)
+  children         ManagementRole[] @relation("RoleTree")
+  sitePermissions  String[]
+  discordPermissions String[]
+  sections         String[]
+  readOnly         Boolean  @default(false)
+  active           Boolean  @default(true)
+  system           Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  assignments      ManagementAssignment[]
+
+  @@index([category])
+  @@index([hierarchyLevel])
+  @@map("management_roles")
+}
+
+model ManagementAssignment {
+  id            String           @id @default(cuid())
+  memberId      String
+  member        Member           @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  roleId        String
+  role          ManagementRole   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  source        AssignmentSource @default(SITE)
+  active        Boolean          @default(true)
+  assignedById  String?
+  assignedByTag String?
+  createdAt     DateTime         @default(now())
+  revokedAt     DateTime?
+  revokedByTag  String?
+
+  @@unique([memberId, roleId])
+  @@index([roleId])
+  @@map("management_assignments")
+}
+
+model PermissionOverride {
+  id            String           @id @default(cuid())
+  memberId      String
+  member        Member           @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  permission    String
+  effect        PermissionEffect @default(ALLOW)
+  reason        String?
+  createdById   String?
+  createdAt     DateTime         @default(now())
+
+  @@unique([memberId, permission])
+  @@map("permission_overrides")
+}
+
+model WhitelistApplication {
+  id            String          @id @default(cuid())
+  memberId      String
+  member        Member          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  background    String
+  answers       Json?
+  status        WhitelistStatus @default(PENDING)
+  age           Int?
+  voiceStatus   String          @default("NOT_VERIFIED")
+  voiceVerifiedAt DateTime?
+  voiceStaffTag String?
+  voiceNotes    String?
+  voiceFailReason String?
+  postponeReason String?
+  postponeTopics String?
+  postponeHours Int?
+  retryAt       DateTime?
+  interviewAt   DateTime?
+  rejectionReason String?
+  flaming       Boolean         @default(false)
+  approvedAt    DateTime?
+  reviewedByTag String?
+  reviewNotes   String?
+  createdAt     DateTime        @default(now())
+  reviewedAt    DateTime?
+  discordThreadId String?       @unique
+  cmdMessageId    String?
+
+  @@index([status])
+  @@index([memberId])
+  @@map("whitelist_applications")
+}
+
+/// Impostazioni centrali della whitelist: requisiti e attese configurabili.
+model WhitelistSettings {
+  id                   String   @id @default("main")
+  minAge               Int      @default(16)
+  defaultPostponeHours Int      @default(24)
+  voiceRequired        Boolean  @default(true)
+  updatedAt            DateTime @updatedAt
+
+  @@map("whitelist_settings")
+}
+
+/// Annotazioni e provvedimenti interni sui cittadini. Non modificano la whitelist.
+model CitizenAttention {
+  id            String   @id @default(cuid())
+  memberId      String
+  member        Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  category      String   @default("NOTE")
+  status        String   @default("ATTENTION")
+  reason        String
+  notes         String?
+  evidence      String?
+  createdByTag  String
+  createdAt     DateTime @default(now())
+  resolvedAt    DateTime?
+  resolvedByTag String?
+
+  @@index([memberId, status])
+  @@index([status])
+  @@map("citizen_attention")
+}
+
+/// Regola di ripristino per singolo ruolo Discord.
+model RoleRestoreRule {
+  id        String   @id @default(cuid())
+  roleId    String   @unique
+  roleName  String
+  mode      String   @default("ALWAYS")
+  updatedAt DateTime @updatedAt
+
+  @@map("role_restore_rules")
+}
+
+/// Regola di automazione: QUANDO (trigger) ... ALLORA (azioni).
+model Automation {
+  id          String    @id @default(cuid())
+  name        String
+  trigger     String
+  conditions  Json?
+  actions     Json
+  enabled     Boolean   @default(true)
+  runCount    Int       @default(0)
+  lastRunAt   DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([trigger])
+  @@map("automations")
+}
+
+/// Conflitti di sincronizzazione da risolvere manualmente.
+model SyncConflict {
+  id            String    @id @default(cuid())
+  entity        String
+  entityId      String?
+  label         String?
+  localValue    String?
+  remoteValue   String?
+  status        String    @default("OPEN")
+  note          String?
+  resolvedByTag String?
+  createdAt     DateTime  @default(now())
+  resolvedAt    DateTime?
+
+  @@index([status])
+  @@map("sync_conflicts")
+}
+
+// ─────────────────────────── ROLEPLAY ───────────────────────────
+
+enum ApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model HubPanel {
+  guildId          String   @id
+  channelId        String
+  messageId        String?
+  templateId       String   @default("riverside-hub")
+  template         Json?
+  version          Int      @default(1)
+  publishedVersion Int?
+  payloadHash      String?
+  syncStatus       String   @default("DRAFT")
+  syncError        String?
+  updatedBy        String?
+  publishedAt      DateTime?
+  updatedAt        DateTime @updatedAt
+
+  @@map("hub_panels")
+}
+
+model HubNotification {
+  id        String    @id @default(cuid())
+  eventKey  String    @unique
+  discordId String
+  title     String
+  body      String
+  ticketId  String?
+  readAt    DateTime?
+  dmStatus  String    @default("NOT_REQUESTED")
+  dmSentAt  DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([discordId, readAt, createdAt])
+  @@map("hub_notifications")
+}
+
+model HubTicketFeedback {
+  ticketId   String   @id
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  discordId  String
+  operatorId String?
+  categoryId String
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  @@index([categoryId, createdAt])
+  @@map("hub_ticket_feedback")
+}
+
+model HubLegacyMessage {
+  messageId        String   @id
+  guildId          String
+  channelId        String
+  source           String
+  messageCreatedAt DateTime
+  attachmentCount  Int
+  embedCount       Int
+  linkedModel      String?
+  linkedId         String?
+  importedAt       DateTime @default(now())
+
+  @@index([guildId, channelId, messageCreatedAt])
+  @@map("hub_legacy_messages")
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+model Tender {
+  id          String   @id @default(cuid())
+  title       String
+  department  String
+  description String   @default("")
+  status      String   @default("OPEN")
+  deadline    DateTime?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("tenders")
+}
+
+/// Candidature: staff, EMS, LSPD, streamer, fazioni.
+model Application {
+  id            String            @id @default(cuid())
+  type          String
+  memberId      String?
+  member        Member?           @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  applicantName String
+  discordId     String?
+  answers       Json?
+  status        ApplicationStatus @default(PENDING)
+  channelId     String?           @unique
+  messageId     String?
+  reviewedByTag String?
+  reviewNotes   String?
+  createdAt     DateTime          @default(now())
+  reviewedAt    DateTime?
+
+  @@index([type, status])
+  @@map("applications")
+}
+
+model Faction {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  type        String   @default("CRIMINALE")
+  leaderId    String?
+  leader      Member?  @relation(fields: [leaderId], references: [id], onDelete: SetNull)
+  status      String   @default("ACTIVE")
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("factions")
+}
+
+model Activity {
+  id          String   @id @default(cuid())
+  title       String
+  type        String   @default("EVENTO")
+  scheduledAt DateTime?
+  status      String   @default("PLANNED")
+  notes       String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("activities")
+}
+
+/// Appuntamenti EMS / LSPD con il giocatore.
+model Appointment {
+  id            String            @id @default(cuid())
+  department    String
+  memberId      String?
+  member        Member?           @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  applicantName String
+  discordId     String?
+  reason        String            @default("")
+  scheduledAt   DateTime?
+  requestedSlot String?
+  details       Json?
+  channelId     String?           @unique
+  messageId     String?
+  status        AppointmentStatus @default(SCHEDULED)
+  handledByTag  String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([department, status])
+  @@map("appointments")
+}
+
+/// Configurazione del flusso automatico ingresso → verifica → attesa whitelist.
+model VerificationConfig {
+  id                        String   @id @default("main")
+  enabled                   Boolean  @default(true)
+  unverifiedRoleId          String?
+  verifiedRoleId            String?
+  awaitingWhitelistRoleId   String?
+  whitelistRoleId           String?
+  initialRoleIds            String[]
+  removeUnverifiedOnVerify  Boolean  @default(true)
+  restoreOnRejoin           Boolean  @default(true)
+  restoreExcludedRoleIds    String[] @default([])
+  requirements              Json?
+  updatedAt                 DateTime @updatedAt
+
+  @@map("verification_config")
+}
